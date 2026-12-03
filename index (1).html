@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMO</title>
+<style>
+:root{--bg:#f4f6f8;--fg:#18222d;--mut:#617080;--acc:#0f766e;--card:#fff;--bd:#dde3ea}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#0f151b;--fg:#e5eaef;--mut:#93a1b0;--acc:#2dd4bf;--card:#18212a;--bd:#2a3541}
+  .ok{color:#2dd4bf;background:rgba(45,212,191,.12)}
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--bd)}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 16px}
+main{max-width:720px;margin:0 auto;padding:0 16px 40px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin:12px 0}
+.login{max-width:380px;margin:10vh 16px;padding:24px}
+@media(min-width:420px){.login{margin:10vh auto}}
+.login h1{margin:0 0 4px;font-size:26px}
+input,select,button{display:block;width:100%;margin:8px 0;padding:10px 12px;border-radius:8px;border:1px solid var(--bd);font:inherit;background:var(--card);color:var(--fg)}
+button{background:var(--acc);color:#fff;border:0;cursor:pointer;width:auto;font-weight:500}
+button.full{width:100%;margin-top:12px;padding:11px;font-weight:600}
+button.ghost{background:none;color:var(--acc);border:1px solid var(--acc)}
+nav button{background:none;color:var(--fg);border:1px solid var(--bd);white-space:nowrap}
+nav button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.muted{color:var(--mut);margin:2px 0 12px}
+.err{color:#d92d20;background:rgba(217,45,32,.08);padding:8px 10px;border-radius:8px;margin:8px 0;font-size:14px}
+.ok{color:#0f766e;background:rgba(15,118,110,.08);padding:8px 10px;border-radius:8px;margin:8px 0;font-size:14px}
+.switch-auth{margin-top:16px;padding-top:14px;border-top:1px solid var(--bd);text-align:center;font-size:14px;color:var(--mut)}
+.switch-auth a{color:var(--acc);font-weight:600;text-decoration:none;cursor:pointer}
+.switch-auth a:hover{text-decoration:underline}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--bd)}
+#chat{max-height:50vh;overflow:auto}.u{text-align:right;color:var(--acc)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// ====== CẤU HÌNH SUPABASE ======
+const SUPABASE_URL = 'https://gcjuorxclvdqecpvvpmq.supabase.co';
+const SUPABASE_ANON_KEY = 'YOUR-ANON-KEY'; // Dán chuỗi khóa công khai (anon / publishable) của bạn vào giữa cặp dấu nháy đơn
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+let me = null, tab = 'tasks', chat = [];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const vnd = n => new Intl.NumberFormat('vi-VN').format(n || 0) + 'đ';
+const isAdmin = () => me?.role === 'admin';
+const opts = (rows, label) => (rows || []).map(r => `<option value="${r.id}">${esc(r[label])}</option>`).join('');
+const members = async () => (await db.from('profiles').select('id,full_name')).data;
+const ins = async (t, v, after) => { const { error } = await db.from(t).insert(v); error ? alert(error.message) : after(); };
+const upd = async (t, id, v) => { const { error } = await db.from(t).update(v).eq('id', id); if (error) alert(error.message); };
+
+// ====== ĐĂNG NHẬP & ĐĂNG KÝ TÁCH RIÊNG ======
+async function boot() {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) return loginView();
+  me = (await db.from('profiles').select('*').eq('id', session.user.id).single()).data;
+  shell();
+}
+
+function loginView(msg = '', isOk = false, prefillEmail = '') {
+  $('#app').innerHTML = `<div class="card login">
+    <h1>MMO</h1>
+    <p class="muted">Đăng nhập để vào hệ thống</p>
+    <input id="email" type="email" placeholder="Email" value="${esc(prefillEmail)}" onkeydown="if(event.key==='Enter')login()">
+    <input id="pw" type="password" placeholder="Mật khẩu" onkeydown="if(event.key==='Enter')login()">
+    ${msg ? `<p class="${isOk ? 'ok' : 'err'}">${esc(msg)}</p>` : ''}
+    <button class="full" onclick="login()">Đăng nhập</button>
+    <div class="switch-auth">Chưa có tài khoản? <a onclick="signupView()">Đăng ký ngay</a></div>
+  </div>`;
+  if (prefillEmail) $('#pw')?.focus();
+}
+
+function signupView(msg = '', prefillName = '', prefillEmail = '') {
+  $('#app').innerHTML = `<div class="card login">
+    <h1>MMO</h1>
+    <p class="muted">Đăng ký tài khoản thành viên mới</p>
+    <input id="name" placeholder="Họ và tên" value="${esc(prefillName)}">
+    <input id="email" type="email" placeholder="Email" value="${esc(prefillEmail)}">
+    <input id="pw" type="password" placeholder="Mật khẩu (từ 6 ký tự)" onkeydown="if(event.key==='Enter')signup()">
+    ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
+    <button class="full" onclick="signup()">Tạo tài khoản</button>
+    <div class="switch-auth">Đã có tài khoản? <a onclick="loginView()">Quay lại đăng nhập</a></div>
+  </div>`;
+}
+
+async function login() {
+  const email = $('#email').value.trim();
+  const password = $('#pw').value;
+  if (!email || !password) return loginView('Vui lòng nhập đầy đủ email và mật khẩu.', false, email);
+
+  const { error } = await db.auth.signInWithPassword({ email, password });
+  if (error) {
+    const errText = error.message.includes('Email not confirmed')
+      ? 'Email chưa được xác nhận. Kiểm tra hộp thư hoặc tắt Confirm email trên Supabase.'
+      : 'Sai email hoặc mật khẩu.';
+    return loginView(errText, false, email);
+  }
+  boot();
+}
+
+async function signup() {
+  const fullName = $('#name').value.trim();
+  const email = $('#email').value.trim();
+  const password = $('#pw').value;
+
+  if (!fullName) return signupView('Vui lòng nhập họ và tên của bạn.', fullName, email);
+  if (!email) return signupView('Vui lòng nhập địa chỉ email.', fullName, email);
+  if (password.length < 6) return signupView('Mật khẩu phải có từ 6 ký tự trở lên.', fullName, email);
+
+  const { error } = await db.auth.signUp({
+    email,
+    password,
+    options: { data: { full_name: fullName } }
+  });
+
+  if (error) return signupView(error.message, fullName, email);
+
+  // Đăng ký thành công -> tự động chuyển sang màn hình đăng nhập và điền sẵn email
+  loginView('Đăng ký thành công! Mời bạn đăng nhập để tiếp tục.', true, email);
+}
+
+// ====== KHUNG GIAO DIỆN ======
+const TABS = { tasks: 'Việc', clients: 'Khách hàng', payments: 'Thanh toán', income: 'Thu nhập', ai: 'Trợ lý AI' };
+function shell() {
+  const tabs = Object.entries(TABS).filter(([k]) => k !== 'payments' || isAdmin());
+  $('#app').innerHTML = `<header><b>MMO</b><span class="muted" style="margin:0">${esc(me?.full_name)} · ${isAdmin() ? 'Admin' : 'Thành viên'}</span>
+    <button class="ghost" onclick="db.auth.signOut().then(()=>location.reload())">Thoát</button></header>
+    <nav>${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" onclick="go('${k}')">${v}</button>`).join('')}</nav><main id="main"></main>`;
+  VIEWS[tab]();
+}
+const go = k => { tab = k; shell(); };
+
+// ====== VIỆC ======
+async function viewTasks() {
+  const { data } = await db.from('tasks').select('*,clients(name),profiles(full_name)').order('due_date', { nullsFirst: false });
+  let add = '';
+  if (isAdmin()) {
+    const cl = (await db.from('clients').select('id,name')).data;
+    add = `<div class="card"><b>Giao việc mới</b><input id="t_title" placeholder="Tiêu đề việc"><select id="t_client">${opts(cl, 'name')}</select>
+      <select id="t_who">${opts(await members(), 'full_name')}</select><select id="t_type"><option>video</option><option>content</option><option>page</option></select>
+      <input id="t_due" type="date"><button onclick="addTask()">Thêm việc</button></div>`;
+  }
+  $('#main').innerHTML = add + ((data || []).map(t => `<div class="card"><b>${esc(t.title)}</b>
+    <p class="muted">${esc(t.clients?.name)} · ${esc(t.type)} · hạn ${esc(t.due_date || 'chưa đặt')}${isAdmin() ? ' · ' + esc(t.profiles?.full_name) : ''}</p>
+    <select onchange="upd('tasks','${t.id}',{status:this.value})">${['todo', 'doing', 'review', 'done'].map(s => `<option ${s === t.status ? 'selected' : ''}>${s}</option>`).join('')}</select>
+    <input value="${esc(t.result_link)}" placeholder="Link sản phẩm" onchange="upd('tasks','${t.id}',{result_link:this.value})"></div>`).join('') || '<p class="muted">Chưa có việc nào.</p>');
+}
+const addTask = () => ins('tasks', { title: $('#t_title').value, client_id: $('#t_client').value, assigned_to: $('#t_who').value, type: $('#t_type').value, due_date: $('#t_due').value || null }, viewTasks);
+
+// ====== KHÁCH HÀNG ======
+async function viewClients() {
+  const { data } = await db.from('clients').select('*,profiles(full_name)').order('created_at', { ascending: false });
+  let add = '';
+  if (isAdmin()) add = `<div class="card"><b>Thêm khách hàng</b><input id="c_name" placeholder="Tên shop"><input id="c_contact" placeholder="Zalo / SĐT">
+    <input id="c_fee" type="number" placeholder="Phí mỗi tháng (đ)"><input id="c_rate" type="number" value="20" placeholder="% hoa hồng MMO giữ">
+    <select id="c_owner">${opts(await members(), 'full_name')}</select><button onclick="addClient()">Thêm khách</button></div>`;
+  $('#main').innerHTML = add + ((data || []).map(c => `<div class="card"><b>${esc(c.name)}</b> <span class="tag">${esc(c.status)}</span>
+    <p class="muted">${esc(c.contact)} · ${vnd(c.monthly_fee)}/tháng · MMO giữ ${c.commission_rate}% · phụ trách: ${esc(c.profiles?.full_name)}</p>
+    ${isAdmin() ? `<select onchange="upd('clients','${c.id}',{status:this.value})">${['lead', 'active', 'paused', 'ended'].map(s => `<option ${s === c.status ? 'selected' : ''}>${s}</option>`).join('')}</select>` : ''}</div>`).join('') || '<p class="muted">Chưa có khách hàng.</p>');
+}
+const addClient = () => ins('clients', { name: $('#c_name').value, contact: $('#c_contact').value, monthly_fee: +$('#c_fee').value || 0, commission_rate: +$('#c_rate').value, owner_id: $('#c_owner').value }, viewClients);
+
+// ====== THANH TOÁN (chỉ admin) ======
+async function viewPayments() {
+  const [cl, pm] = await Promise.all([db.from('clients').select('id,name').eq('status', 'active'), db.from('payments').select('*,clients(name)').order('period', { ascending: false })]);
+  $('#main').innerHTML = `<div class="card"><b>Ghi nhận khoản khách phải trả</b><select id="p_client">${opts(cl.data, 'name')}</select>
+    <input id="p_period" value="${new Date().toISOString().slice(0, 7)}" placeholder="Kỳ (YYYY-MM)"><input id="p_amount" type="number" placeholder="Số tiền (đ)">
+    <input id="p_note" placeholder="Ghi chú / nội dung chuyển khoản"><button onclick="addPay()">Thêm khoản</button></div>` +
+    ((pm.data || []).map(p => `<div class="card"><b>${esc(p.clients?.name)}</b> · ${esc(p.period)} · ${vnd(p.amount)} <span class="tag">${p.status}</span>
+    <p class="muted">${esc(p.note)}${p.status === 'confirmed' ? ` · MMO ${vnd(p.fee_amount)} · thành viên ${vnd(p.member_amount)}` : ''}</p>
+    ${p.status === 'pending' ? `<button onclick="confirmPay('${p.id}')">Đã nhận tiền, xác nhận</button>` : ''}</div>`).join(''));
+}
+const addPay = () => ins('payments', { client_id: $('#p_client').value, period: $('#p_period').value, amount: +$('#p_amount').value, note: $('#p_note').value }, viewPayments);
+async function confirmPay(id) {
+  if (!confirm('Bạn chắc chắn đã nhận đủ tiền từ khách?')) return;
+  const { error } = await db.rpc('confirm_payment', { p_id: id });
+  error ? alert(error.message) : viewPayments();
+}
+
+// ====== THU NHẬP ======
+async function viewIncome() {
+  const rows = (await db.from('payouts').select('*,payments(period,clients(name)),profiles(full_name)').order('status')).data || [];
+  const sum = s => rows.filter(r => r.status === s).reduce((a, r) => a + r.amount, 0);
+  let top = `<div class="card"><b>Chờ chuyển:</b> ${vnd(sum('pending'))} · <b>Đã chuyển:</b> ${vnd(sum('paid'))}</div>`;
+  if (isAdmin()) {
+    const pm = (await db.from('payments').select('amount,fee_amount').eq('status', 'confirmed')).data || [];
+    top += `<div class="card"><b>Khách đã trả:</b> ${vnd(pm.reduce((a, p) => a + p.amount, 0))} · <b>MMO giữ:</b> ${vnd(pm.reduce((a, p) => a + p.fee_amount, 0))}</div>`;
+  }
+  $('#main').innerHTML = top + rows.map(r => `<div class="card"><b>${vnd(r.amount)}</b> · ${esc(r.payments?.clients?.name)} · ${esc(r.payments?.period)}${isAdmin() ? ' · ' + esc(r.profiles?.full_name) : ''}
+    <span class="tag">${r.status}</span>${isAdmin() && r.status === 'pending' ? `<button onclick="paid('${r.id}')">Đã chuyển tiền</button>` : ''}</div>`).join('');
+}
+const paid = async id => { await upd('payouts', id, { status: 'paid', paid_at: new Date().toISOString() }); viewIncome(); };
+
+// ====== TRỢ LÝ AI ======
+function viewAI() {
+  $('#main').innerHTML = `<div class="card"><div id="chat">${chat.map(m => `<p class="${m.r}">${esc(m.t)}</p>`).join('') || '<p class="muted">Hỏi về cách dùng app, việc của bạn hoặc thu nhập.</p>'}</div>
+    <input id="q" maxlength="500" placeholder="Nhập câu hỏi" onkeydown="if(event.key==='Enter')ask()"><button onclick="ask()">Gửi</button></div>`;
+}
+async function ask() {
+  const q = $('#q').value.trim(); if (!q) return;
+  chat.push({ r: 'u', t: q }, { r: 'a', t: 'Đang trả lời...' }); viewAI();
+  const { data: { session } } = await db.auth.getSession();
+  try {
+    const r = await fetch(SUPABASE_URL + '/functions/v1/ai-agent', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ question: q }) });
+    const j = await r.json(); chat[chat.length - 1].t = j.answer || j.error || 'Có lỗi xảy ra.';
+  } catch (e) { chat[chat.length - 1].t = 'Không kết nối được trợ lý.'; }
+  viewAI();
+}
+
+const VIEWS = { tasks: viewTasks, clients: viewClients, payments: viewPayments, income: viewIncome, ai: viewAI };
+boot();
+</script>
+</body>
+</html>
