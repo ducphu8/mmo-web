@@ -31,8 +31,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 // ====== CẤU HÌNH: dán 2 giá trị lấy từ Supabase > Project Settings > API ======
-const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
-const SUPABASE_ANON_KEY = 'YOUR-ANON-KEY'; // khóa "anon" công khai, an toàn nhờ phân quyền RLS. KHÔNG dán khóa service_role.
+const SUPABASE_URL = 'https://gcjuorxclvdqecpvvpmq.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_x_WkIbKZQJ7FA8nEaNL6_A_iSBYDHO7'; // khóa "anon" công khai, an toàn nhờ phân quyền RLS. KHÔNG dán khóa service_role.
 
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 let me = null, tab = 'tasks', chat = [];
